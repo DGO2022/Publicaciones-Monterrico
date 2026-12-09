@@ -84,6 +84,7 @@
   function marcar(p) {
     entregados[p.id] = new Date().toISOString();
     guardar();
+    if (nube) enviar(nube.marcar(p.id, entregados[p.id]));
     if (consulta) { // listo para la siguiente persona
       consulta = '';
       $('buscar').value = '';
@@ -97,6 +98,7 @@
   function devolver(p) {
     delete entregados[p.id];
     guardar();
+    if (nube) enviar(nube.devolver(p.id));
     render();
   }
 
@@ -199,32 +201,45 @@
   }
 
   function tarjeta(p, hecha) {
-    var art = el('article', 'tarjeta' + (hecha ? ' hecha' : ''));
+    if (hecha) return filaEntregada(p);
+    var art = el('article', 'tarjeta');
     art.appendChild(nodoNombre(p));
 
     var ul = el('ul', 'materiales');
     p.items.forEach(function (it) {
-      var li = el('li', 'mat ' + categoria(it[0]));
+      var li = el('li', 'mat');
       li.appendChild(el('span', 'cant' + (it[1] >= 10 ? ' cant-grande' : ''), String(it[1])));
       li.appendChild(el('span', 'mat-nombre', it[0]));
       ul.appendChild(li);
     });
     art.appendChild(ul);
 
-    if (hecha) {
-      art.appendChild(el('p', 'cuando', '✔ YA SE ENTREGÓ ' + hora(entregados[p.id])));
-      var d = el('button', 'btn-devolver', 'Devolver a “Por entregar”');
-      d.type = 'button';
-      d.addEventListener('click', function () { devolver(p); });
-      art.appendChild(d);
-    } else {
-      art.appendChild(el('p', 'total-mat', p.total + (p.total === 1 ? ' material en total' : ' materiales en total')));
-      var b = el('button', 'btn-entregado', '✔  ENTREGADO');
-      b.type = 'button';
-      b.addEventListener('click', function () { marcar(p); });
-      art.appendChild(b);
-    }
+    art.appendChild(el('p', 'total-mat', p.total + (p.total === 1 ? ' material en total' : ' materiales en total')));
+    var b = el('button', 'btn-entregado', '✔  ENTREGADO');
+    b.type = 'button';
+    b.addEventListener('click', function () { marcar(p); });
+    art.appendChild(b);
     return art;
+  }
+
+  // Persona ya atendida: fila compacta y discreta (no compite con las pendientes).
+  function filaEntregada(p) {
+    var fila = el('article', 'entregada');
+    fila.appendChild(el('span', 'visto', '✓'));
+    var cuerpo = el('div', 'entregada-datos');
+    var nombre = nodoNombre(p);
+    nombre.className = 'entregada-nombre';
+    cuerpo.appendChild(nombre);
+    cuerpo.appendChild(el('p', 'entregada-hora', 'Entregado ' + hora(entregados[p.id])));
+    cuerpo.appendChild(el('p', 'entregada-items', p.items.map(function (it) {
+      return it[1] + ' × ' + it[0];
+    }).join('  ·  ')));
+    fila.appendChild(cuerpo);
+    var d = el('button', 'btn-deshacer', 'Deshacer');
+    d.type = 'button';
+    d.addEventListener('click', function () { devolver(p); });
+    fila.appendChild(d);
+    return fila;
   }
 
   function coincide(p) {
@@ -379,6 +394,7 @@
   $('si-reiniciar').addEventListener('click', function () {
     entregados = {};
     guardar();
+    if (nube) enviar(nube.reiniciar());
     $('confirmar').hidden = true;
     pestana = 'pendientes';
     render();
@@ -396,9 +412,71 @@
     aplicarTam(tam);
   });
 
+  // ---------- Sincronización entre celulares (opcional) ----------
+  var CLAVE_CODIGO = 'entrega:codigo';
+  var nube = null;
+
+  function enviar(promesa) {
+    if (promesa && promesa.catch) promesa.catch(function () {
+      mostrarToast('No se pudo guardar en la nube. Revisa el código.', false);
+    });
+  }
+  function estadoSync(clase, texto) {
+    var e = $('estado-sync');
+    e.hidden = !texto;
+    e.className = 'estado-sync ' + clase;
+    e.textContent = texto;
+  }
+
+  function codigoInicial() {
+    var m = /[#&]c=([A-Za-z0-9_-]{8,})/.exec(location.hash);
+    if (m) {
+      escribir(CLAVE_CODIGO, m[1]);
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* nada */ }
+      return m[1];
+    }
+    return leer(CLAVE_CODIGO);
+  }
+
+  function conectarNube(codigo) {
+    if (!window.Sync || !window.Sync.disponible) { estadoSync('mal', 'Sincronización no disponible: solo en este celular'); return; }
+    var primera = true;
+    nube = window.Sync.conectar(codigo + '_' + LISTA.id, function (datos, meta) {
+      if (primera && !meta.desdeCache && !meta.existe) {
+        enviar(nube.subir(entregados)); // se crea el documento (con lo marcado antes de conectar, si hay)
+        primera = false;
+        return;
+      }
+      if (!meta.desdeCache) primera = false;
+      entregados = datos;
+      guardar();
+      render();
+      if (meta.pendiente) estadoSync('espera', 'Guardando…');
+      else if (meta.desdeCache) estadoSync('espera', navigator.onLine ? 'Conectando…' : 'Sin conexión: se enviará al volver');
+      else estadoSync('ok', 'Sincronizado con los otros celulares');
+    }, function (err) {
+      nube = null;
+      var motivo = err && err.code ? ' [' + err.code + ']' : '';
+      estadoSync('mal', (err && err.code === 'permission-denied' ? 'Código incorrecto o sin permiso' : 'No se pudo conectar') + motivo + ': solo en este celular');
+      $('panel-codigo').hidden = false;
+    });
+    estadoSync('espera', 'Conectando…');
+  }
+
+  $('btn-codigo').addEventListener('click', function () {
+    var c = $('codigo').value.trim();
+    if (!/^[A-Za-z0-9_-]{8,}$/.test(c)) { mostrarToast('Código no válido (mínimo 8 letras o números).', false); return; }
+    escribir(CLAVE_CODIGO, c);
+    location.reload();
+  });
+  window.addEventListener('online', function () { if (nube) estadoSync('espera', 'Conectando…'); });
+  window.addEventListener('offline', function () { if (nube) estadoSync('espera', 'Sin conexión: se enviará al volver'); });
+
   construirLetras();
   guardar(); // también actualiza el aviso si el navegador no guarda
   render();
+  var codigo = codigoInicial();
+  if (codigo) conectarNube(codigo); else $('panel-codigo').hidden = false;
 
   // Para que abra sin internet (solo funciona en https o localhost)
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {

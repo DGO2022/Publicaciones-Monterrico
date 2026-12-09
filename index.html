@@ -21,6 +21,15 @@
     </div>
     <div class="progreso" aria-hidden="true"><div id="barra"></div></div>
     <p id="resumen" class="resumen"></p>
+    <p id="estado-sync" class="estado-sync" hidden></p>
+    <details id="panel-codigo" class="panel-codigo" hidden>
+      <summary>Sincronizar con otros celulares</summary>
+      <p>Abre el enlace con código que te compartieron, o escribe el código aquí:</p>
+      <div class="fila-codigo">
+        <input id="codigo" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Código" aria-label="Código de sincronización">
+        <button id="btn-codigo" type="button">Conectar</button>
+      </div>
+    </details>
 
     <p id="aviso-almacen" class="aviso-almacen" hidden>Este navegador no puede guardar los datos: si cierras la página se perderá lo marcado.</p>
   </div>
@@ -56,6 +65,10 @@
   </div>
 
   <noscript><p class="sin-js">Esta página necesita JavaScript activado.</p></noscript>
+  <script src="vendor/firebase-app-compat.js"></script>
+  <script src="vendor/firebase-firestore-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="sync.js"></script>
   <script src="datos.js"></script>
   <script src="app.js"></script>
 </body>

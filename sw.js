@@ -1,6 +1,7 @@
 // Guarda la página para que abra sin internet. Con internet siempre pide la versión nueva primero.
-var CACHE = 'entrega-v1';
-var ARCHIVOS = ['./', 'index.html', 'estilos.css', 'app.js', 'datos.js', 'manifest.webmanifest', 'icono.svg', 'icono-192.png'];
+var CACHE = 'entrega-v2';
+var ARCHIVOS = ['./', 'index.html', 'estilos.css', 'app.js', 'datos.js', 'manifest.webmanifest', 'icono.svg', 'icono-192.png',
+  'sync.js', 'firebase-config.js', 'vendor/firebase-app-compat.js', 'vendor/firebase-firestore-compat.js'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ARCHIVOS); }));
