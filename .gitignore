@@ -1,0 +1,5 @@
+# El PDF original trae DNI y montos de cada persona: nunca subirlo.
+*.pdf
+__pycache__/
+venv/
+.venv/

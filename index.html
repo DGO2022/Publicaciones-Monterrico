@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="es" data-tam="1">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1f4e79">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Entrega de materiales</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icono.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icono-192.png">
+  <link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+  <div class="cabecera">
+    <div class="fila-titulo">
+      <h1 id="titulo">Entrega de materiales</h1>
+      <button id="btn-letra" class="btn-letra" type="button" aria-label="Cambiar tamaño de letra">
+        <span class="a-chica">A</span><span class="a-grande">A</span>
+      </button>
+    </div>
+    <div class="progreso" aria-hidden="true"><div id="barra"></div></div>
+    <p id="resumen" class="resumen"></p>
+
+    <div class="buscador">
+      <input id="buscar" type="search" placeholder="Buscar por nombre…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Buscar por nombre">
+      <button id="limpiar" class="limpiar" type="button" aria-label="Borrar búsqueda" hidden>✕</button>
+    </div>
+    <p id="aviso-almacen" class="aviso-almacen" hidden>Este navegador no puede guardar los datos: si cierras la página se perderá lo marcado.</p>
+  </div>
+
+  <div class="pestanas-fijas">
+    <div class="pestanas" role="tablist">
+      <button id="tab-pendientes" class="pestana" role="tab" type="button"><span>Por entregar</span> <span class="num" id="n-pendientes">0</span></button>
+      <button id="tab-entregados" class="pestana" role="tab" type="button"><span>Entregados</span> <span class="num" id="n-entregados">0</span></button>
+    </div>
+  </div>
+
+  <main id="lista" class="lista" aria-live="polite"></main>
+
+  <section id="zona-reiniciar" class="reiniciar" hidden>
+    <button id="btn-reiniciar" class="btn-secundario" type="button">Empezar de nuevo (próxima entrega)</button>
+    <div id="confirmar" class="confirmar" hidden>
+      <p>¿Seguro? <strong>Todos</strong> volverán a la lista de “Por entregar”.</p>
+      <button id="si-reiniciar" class="btn-peligro" type="button">Sí, empezar de nuevo</button>
+      <button id="no-reiniciar" class="btn-secundario" type="button">No, dejarlo así</button>
+    </div>
+  </section>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden>
+    <span id="toast-texto"></span>
+    <button id="toast-deshacer" type="button">DESHACER</button>
+  </div>
+
+  <noscript><p class="sin-js">Esta página necesita JavaScript activado.</p></noscript>
+  <script src="datos.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
