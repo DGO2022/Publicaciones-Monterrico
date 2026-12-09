@@ -22,19 +22,22 @@
     <div class="progreso" aria-hidden="true"><div id="barra"></div></div>
     <p id="resumen" class="resumen"></p>
 
-    <div class="buscador">
-      <input id="buscar" type="search" placeholder="Buscar nombre…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Buscar por nombre">
-      <button id="limpiar" class="limpiar" type="button" aria-label="Borrar búsqueda" hidden>✕</button>
-    </div>
     <p id="aviso-almacen" class="aviso-almacen" hidden>Este navegador no puede guardar los datos: si cierras la página se perderá lo marcado.</p>
   </div>
 
   <div class="pestanas-fijas">
+    <div class="buscador">
+      <input id="buscar" type="search" enterkeyhint="search" placeholder="Buscar nombre…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Buscar por nombre">
+      <button id="limpiar" class="limpiar" type="button" aria-label="Borrar búsqueda" hidden>✕</button>
+    </div>
     <div class="pestanas" role="tablist">
       <button id="tab-pendientes" class="pestana" role="tab" type="button"><span>Por entregar</span> <span class="num" id="n-pendientes">0</span></button>
       <button id="tab-entregados" class="pestana" role="tab" type="button"><span>Entregados</span> <span class="num" id="n-entregados">0</span></button>
+      <button id="tab-resumen" class="pestana" role="tab" type="button"><span>Resumen</span></button>
     </div>
   </div>
+
+  <nav id="letras" class="letras" aria-label="Filtrar por la primera letra del apellido"></nav>
 
   <main id="lista" class="lista" aria-live="polite"></main>
 

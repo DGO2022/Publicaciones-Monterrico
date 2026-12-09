@@ -31,6 +31,8 @@
     escribir(CLAVE, JSON.stringify(entregados));
     document.getElementById('aviso-almacen').hidden = almacenOk;
   }
+  // Pide al navegador que no borre los datos si falta espacio.
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
 
   // ---------- Datos ----------
   function normalizar(s) {
@@ -38,22 +40,26 @@
   }
   LISTA.personas.forEach(function (p) {
     p.busqueda = normalizar(p.nombre);
+    p.inicial = p.busqueda.charAt(0).toUpperCase();
     p.total = p.items.reduce(function (a, it) { return a + it[1]; }, 0);
   });
   var TOTAL_PERSONAS = LISTA.personas.length;
   var TOTAL_MATERIALES = LISTA.personas.reduce(function (a, p) { return a + p.total; }, 0);
+  var LETRAS = LISTA.personas.map(function (p) { return p.inicial; })
+    .filter(function (l, i, a) { return a.indexOf(l) === i; }).sort();
 
-  function categoria(nombre) {
-    if (nombre.indexOf('MAT ') === 0) return 'c-mat';
-    if (nombre.indexOf('REV') === 0) return 'c-rev';
-    if (nombre.indexOf('COMENT') === 0) return 'c-coment';
-    if (nombre.indexOf('CD') === 0) return 'c-cd';
-    return 'c-geb';
-  }
+  // Orden de los materiales: el de las columnas del PDF (si no viene, el de aparición).
+  var ORDEN_MAT = (LISTA.materiales || []).slice();
+  LISTA.personas.forEach(function (p) {
+    p.items.forEach(function (it) { if (ORDEN_MAT.indexOf(it[0]) === -1) ORDEN_MAT.push(it[0]); });
+  });
+
+  function categoria(nombre) { return ''; } // todos los materiales se ven igual (sobrio)
 
   // ---------- Estado de la pantalla ----------
-  var pestana = 'pendientes';
+  var pestana = 'pendientes'; // 'pendientes' | 'entregados' | 'resumen'
   var consulta = '';
+  var letra = '';
   var toastTimer = null;
   var ultimo = null; // id de la última persona marcada (para "deshacer")
 
@@ -69,9 +75,8 @@
   function hora(iso) {
     var d = new Date(iso);
     if (isNaN(d)) return '';
-    var hoy = new Date();
     var h = d.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
-    if (d.toDateString() === hoy.toDateString()) return 'hoy a las ' + h;
+    if (d.toDateString() === new Date().toDateString()) return 'hoy a las ' + h;
     return 'el ' + d.toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit' }) + ' a las ' + h;
   }
 
@@ -79,9 +84,14 @@
   function marcar(p) {
     entregados[p.id] = new Date().toISOString();
     guardar();
+    if (consulta) { // listo para la siguiente persona
+      consulta = '';
+      $('buscar').value = '';
+      $('buscar').blur();
+    }
     render();
     ultimo = p.id;
-    mostrarToast(p.nombre + ' — entregado');
+    mostrarToast(p.nombre + ' — entregado', true);
   }
 
   function devolver(p) {
@@ -90,21 +100,107 @@
     render();
   }
 
-  function mostrarToast(texto) {
+  function mostrarToast(texto, conDeshacer) {
     $('toast-texto').textContent = texto;
+    $('toast-deshacer').hidden = !conDeshacer;
     $('toast').hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(ocultarToast, 8000);
+    toastTimer = setTimeout(ocultarToast, conDeshacer ? 8000 : 3000);
   }
   function ocultarToast() {
     $('toast').hidden = true;
     ultimo = null;
   }
 
+  function compartir(texto) {
+    if (navigator.share) {
+      navigator.share({ text: texto }).catch(function () {});
+    } else if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(texto).then(
+        function () { mostrarToast('Copiado. Ya puedes pegarlo en WhatsApp.', false); },
+        function () { mostrarToast('No se pudo copiar.', false); }
+      );
+    } else {
+      mostrarToast('Este navegador no permite compartir.', false);
+    }
+  }
+
+  // ---------- Cálculos ----------
+  function estado() {
+    var hechos = LISTA.personas.filter(function (p) { return entregados[p.id]; });
+    var pendientes = LISTA.personas.filter(function (p) { return !entregados[p.id]; });
+    return {
+      hechos: hechos,
+      pendientes: pendientes,
+      matHechos: hechos.reduce(function (a, p) { return a + p.total; }, 0)
+    };
+  }
+
+  function porMaterial() {
+    var t = {}, h = {};
+    LISTA.personas.forEach(function (p) {
+      p.items.forEach(function (it) {
+        t[it[0]] = (t[it[0]] || 0) + it[1];
+        if (entregados[p.id]) h[it[0]] = (h[it[0]] || 0) + it[1];
+      });
+    });
+    return ORDEN_MAT.filter(function (m) { return t[m]; }).map(function (m) {
+      return { nombre: m, total: t[m], hechos: h[m] || 0, faltan: t[m] - (h[m] || 0) };
+    });
+  }
+
+  function fechaActual() {
+    return new Date().toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' });
+  }
+
+  function textoResumen() {
+    var e = estado();
+    var l = [LISTA.titulo + ' — ' + fechaActual(),
+      'Personas entregadas: ' + e.hechos.length + ' de ' + TOTAL_PERSONAS,
+      'Materiales entregados: ' + e.matHechos + ' de ' + TOTAL_MATERIALES, '', 'Faltan por material:'];
+    porMaterial().forEach(function (m) {
+      if (m.faltan > 0) l.push('• ' + m.nombre + ': ' + m.faltan + ' (de ' + m.total + ')');
+    });
+    return l.join('\n');
+  }
+
+  function textoPendientes() {
+    var e = estado();
+    var l = [LISTA.titulo + ' — ' + fechaActual(), 'Faltan por entregar (' + e.pendientes.length + '):'];
+    e.pendientes.forEach(function (p) { l.push('• ' + p.nombre); });
+    return l.join('\n');
+  }
+
   // ---------- Dibujo ----------
+  // Nombre con lo buscado resaltado
+  function nodoNombre(p) {
+    var h = el('h2', 'nombre');
+    if (!consulta || p.busqueda.length !== p.nombre.length) { h.textContent = p.nombre; return h; }
+    var rangos = [];
+    consulta.split(/\s+/).forEach(function (t) {
+      if (!t) return;
+      var i = p.busqueda.indexOf(t);
+      while (i !== -1) { rangos.push([i, i + t.length]); i = p.busqueda.indexOf(t, i + t.length); }
+    });
+    rangos.sort(function (a, b) { return a[0] - b[0]; });
+    var uni = [];
+    rangos.forEach(function (r) {
+      var u = uni[uni.length - 1];
+      if (u && r[0] <= u[1]) u[1] = Math.max(u[1], r[1]); else uni.push([r[0], r[1]]);
+    });
+    var pos = 0;
+    uni.forEach(function (r) {
+      if (r[0] > pos) h.appendChild(document.createTextNode(p.nombre.slice(pos, r[0])));
+      h.appendChild(el('mark', null, p.nombre.slice(r[0], r[1])));
+      pos = r[1];
+    });
+    if (pos < p.nombre.length) h.appendChild(document.createTextNode(p.nombre.slice(pos)));
+    return h;
+  }
+
   function tarjeta(p, hecha) {
     var art = el('article', 'tarjeta' + (hecha ? ' hecha' : ''));
-    art.appendChild(el('h2', 'nombre', p.nombre));
+    art.appendChild(nodoNombre(p));
 
     var ul = el('ul', 'materiales');
     p.items.forEach(function (it) {
@@ -116,7 +212,7 @@
     art.appendChild(ul);
 
     if (hecha) {
-      art.appendChild(el('p', 'cuando', 'Entregado ' + hora(entregados[p.id])));
+      art.appendChild(el('p', 'cuando', '✔ YA SE ENTREGÓ ' + hora(entregados[p.id])));
       var d = el('button', 'btn-devolver', 'Devolver a “Por entregar”');
       d.type = 'button';
       d.addEventListener('click', function () { devolver(p); });
@@ -136,10 +232,34 @@
     return consulta.split(/\s+/).every(function (t) { return p.busqueda.indexOf(t) !== -1; });
   }
 
+  function vistaResumen(frag) {
+    var e = estado();
+    frag.appendChild(el('p', 'hint', 'Cuánto material falta entregar. Úsalo para cuadrar lo que queda en la mesa.'));
+    var cont = el('div', 'res-lista');
+    porMaterial().forEach(function (m) {
+      var fila = el('div', 'res-fila' + (m.faltan === 0 ? ' completo' : ''));
+      fila.appendChild(el('div', 'res-nombre', m.nombre));
+      var nums = el('div', 'res-nums');
+      nums.appendChild(el('strong', 'res-faltan', m.faltan === 0 ? '✔ Completo' : 'Faltan ' + m.faltan));
+      nums.appendChild(el('span', 'res-det', 'entregados ' + m.hechos + ' de ' + m.total));
+      fila.appendChild(nums);
+      cont.appendChild(fila);
+    });
+    frag.appendChild(cont);
+
+    var c1 = el('button', 'btn-secundario', 'Compartir resumen (WhatsApp)');
+    c1.type = 'button';
+    c1.addEventListener('click', function () { compartir(textoResumen()); });
+    var c2 = el('button', 'btn-secundario', 'Compartir quiénes faltan (' + e.pendientes.length + ')');
+    c2.type = 'button';
+    c2.addEventListener('click', function () { compartir(textoPendientes()); });
+    frag.appendChild(c1);
+    frag.appendChild(c2);
+  }
+
   function render() {
-    var hechos = LISTA.personas.filter(function (p) { return entregados[p.id]; });
-    var pendientes = LISTA.personas.filter(function (p) { return !entregados[p.id]; });
-    var matHechos = hechos.reduce(function (a, p) { return a + p.total; }, 0);
+    var e = estado();
+    var hechos = e.hechos, pendientes = e.pendientes;
 
     $('titulo').textContent = LISTA.titulo;
     document.title = LISTA.titulo;
@@ -147,47 +267,99 @@
     $('n-entregados').textContent = hechos.length;
     $('barra').style.width = (hechos.length / TOTAL_PERSONAS * 100) + '%';
     $('resumen').textContent = hechos.length + ' de ' + TOTAL_PERSONAS + ' personas · ' +
-      matHechos + ' de ' + TOTAL_MATERIALES + ' materiales';
+      e.matHechos + ' de ' + TOTAL_MATERIALES + ' materiales';
 
-    $('tab-pendientes').setAttribute('aria-selected', String(pestana === 'pendientes'));
-    $('tab-entregados').setAttribute('aria-selected', String(pestana === 'entregados'));
+    ['pendientes', 'entregados', 'resumen'].forEach(function (t) {
+      $('tab-' + t).setAttribute('aria-selected', String(pestana === t));
+    });
 
+    var buscando = !!consulta;
+    var enResumen = pestana === 'resumen' && !buscando;
     var verHechos = pestana === 'entregados';
-    var base = verHechos ? hechos.sort(function (a, b) {
-      return entregados[b.id] < entregados[a.id] ? -1 : 1; // los más recientes primero
-    }) : pendientes;
-    var mostrar = base.filter(coincide);
-
     var frag = document.createDocumentFragment();
-    if (mostrar.length === 0) {
-      var msg;
-      if (consulta) msg = 'No encontré a nadie con ese nombre.';
-      else if (verHechos) msg = 'Todavía no se ha entregado nada.';
-      else msg = '¡Listo! Ya se entregó todo.';
-      frag.appendChild(el('p', 'vacio' + (!consulta && !verHechos ? ' listo' : ''), msg));
+
+    if (enResumen) {
+      vistaResumen(frag);
     } else {
-      mostrar.forEach(function (p) { frag.appendChild(tarjeta(p, verHechos)); });
+      var mostrar, hint = '';
+      if (buscando) {
+        // Se busca en TODA la lista, para no entregar dos veces a la misma persona.
+        var todos = LISTA.personas.filter(coincide);
+        mostrar = todos.filter(function (p) { return !entregados[p.id]; })
+          .concat(todos.filter(function (p) { return entregados[p.id]; })
+            .sort(function (a, b) { return entregados[b.id] < entregados[a.id] ? -1 : 1; }));
+        hint = mostrar.length + (mostrar.length === 1 ? ' resultado' : ' resultados') + ' en toda la lista';
+      } else {
+        var base = verHechos
+          ? hechos.slice().sort(function (a, b) { return entregados[b.id] < entregados[a.id] ? -1 : 1; })
+          : pendientes;
+        mostrar = base.filter(function (p) { return !letra || p.inicial === letra; });
+        if (letra) hint = 'Apellidos con la letra ' + letra + ': ' + mostrar.length;
+      }
+
+      if (hint) frag.appendChild(el('p', 'hint', hint));
+      if (mostrar.length === 0) {
+        var msg;
+        if (buscando) msg = 'No encontré a nadie con ese nombre.';
+        else if (letra) msg = verHechos ? 'Nadie con la letra ' + letra + ' ha recibido todavía.' : 'Ya no falta nadie con la letra ' + letra + '.';
+        else if (verHechos) msg = 'Todavía no se ha entregado nada.';
+        else msg = '¡Listo! Ya se entregó todo.';
+        frag.appendChild(el('p', 'vacio' + (!buscando && !letra && !verHechos ? ' listo' : ''), msg));
+      } else {
+        mostrar.forEach(function (p) { frag.appendChild(tarjeta(p, !!entregados[p.id])); });
+      }
     }
     lista.textContent = '';
     lista.appendChild(frag);
 
-    $('zona-reiniciar').hidden = !(verHechos && hechos.length > 0 && !consulta);
+    $('letras').hidden = buscando || pestana === 'resumen';
+    actualizarLetras();
+    $('zona-reiniciar').hidden = !(verHechos && hechos.length > 0 && !buscando && !letra);
     $('limpiar').hidden = !consulta;
+  }
+
+  // ---------- Letras A–Z ----------
+  function construirLetras() {
+    var nav = $('letras');
+    nav.textContent = '';
+    ['' ].concat(LETRAS).forEach(function (l) {
+      var b = el('button', 'chip' + (l ? '' : ' chip-todas'), l || 'Todas');
+      b.type = 'button';
+      b.dataset.letra = l;
+      b.addEventListener('click', function () {
+        letra = (letra === l) ? '' : l;
+        render();
+      });
+      nav.appendChild(b);
+    });
+  }
+  function actualizarLetras() {
+    Array.prototype.forEach.call($('letras').children, function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.letra === letra));
+    });
   }
 
   // ---------- Eventos ----------
   function irA(nueva) {
     pestana = nueva;
+    letra = '';
+    consulta = '';
+    $('buscar').value = '';
     $('confirmar').hidden = true;
     render();
     window.scrollTo(0, 0);
   }
   $('tab-pendientes').addEventListener('click', function () { irA('pendientes'); });
   $('tab-entregados').addEventListener('click', function () { irA('entregados'); });
+  $('tab-resumen').addEventListener('click', function () { irA('resumen'); });
 
   $('buscar').addEventListener('input', function (e) {
     consulta = normalizar(e.target.value.trim());
     render();
+  });
+  // Enter cierra el teclado para ver los resultados completos
+  $('buscar').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
   });
   $('limpiar').addEventListener('click', function () {
     $('buscar').value = '';
@@ -213,10 +385,8 @@
     window.scrollTo(0, 0);
   });
 
-  // Tamaño de letra: 1 (grande), 2 (más grande), 3 (enorme)
-  function aplicarTam(n) {
-    document.documentElement.setAttribute('data-tam', String(n));
-  }
+  // Tamaño de letra: 1 (normal), 2 (grande), 3 (enorme)
+  function aplicarTam(n) { document.documentElement.setAttribute('data-tam', String(n)); }
   var tam = parseInt(leer(CLAVE_TAM), 10);
   if (!(tam >= 1 && tam <= 3)) tam = 1;
   aplicarTam(tam);
@@ -226,6 +396,7 @@
     aplicarTam(tam);
   });
 
+  construirLetras();
   guardar(); // también actualiza el aviso si el navegador no guarda
   render();
 

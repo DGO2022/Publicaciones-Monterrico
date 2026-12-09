@@ -138,6 +138,7 @@ def main():
     texto = "// Generado con herramientas/pdf_a_datos.py. No editar a mano.\n"
     texto += "window.LISTA = {\n"
     texto += f" id: {json.dumps(args.id)},\n titulo: {json.dumps(titulo, ensure_ascii=False)},\n"
+    texto += f" materiales: {json.dumps(COLUMNAS, ensure_ascii=False)},\n"
     texto += f" personas: [\n{filas}\n ]\n}};\n"
     with open(args.salida, "w", encoding="utf-8", newline="\n") as f:
         f.write(texto)
